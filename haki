@@ -1,0 +1,148 @@
+-- QuestHakiMerchant_ESP_Webhook_Teleport.lua
+-- ใส่เป็น LocalScript ใน StarterPlayerScripts
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+
+local LocalPlayer = Players.LocalPlayer
+local NPC_NAME = "QuestHakiMerchant" -- 👈 เปลี่ยนตรงนี้
+local WEBHOOK_URL = "https://discordapp.com/api/webhooks/1421452408982081626/QNzFXw6bPg3Qy5KUFiAJwHVdUWQWdOLhgN7YpcES9G9SCN2QB_IQUagDgnCwRCfYI0Ib"
+
+-- ฟังก์ชันส่งข้อความไป Webhook
+local function sendWebhookMessage(msg)
+    local payload = HttpService:JSONEncode({content = msg})
+
+    local function trySend(body)
+        if syn and syn.request then
+            return pcall(function()
+                syn.request({
+                    Url = WEBHOOK_URL,
+                    Method = "POST",
+                    Headers = {["Content-Type"] = "application/json"},
+                    Body = body
+                })
+            end)
+        elseif request then
+            return pcall(function()
+                request({
+                    Url = WEBHOOK_URL,
+                    Method = "POST",
+                    Headers = {["Content-Type"] = "application/json"},
+                    Body = body
+                })
+            end)
+        elseif http and http.request then
+            return pcall(function()
+                http.request({
+                    Url = WEBHOOK_URL,
+                    Method = "POST",
+                    Headers = {["Content-Type"] = "application/json"},
+                    Body = body
+                })
+            end)
+        elseif http_request then
+            return pcall(function()
+                http_request({
+                    Url = WEBHOOK_URL,
+                    Method = "POST",
+                    Headers = {["Content-Type"] = "application/json"},
+                    Body = body
+                })
+            end)
+        else
+            return false, "ไม่มีฟังก์ชัน HTTP ที่รองรับใน executor นี้"
+        end
+    end
+
+    local ok, res = trySend(payload)
+    if ok then
+        print("[Webhook] ส่งเรียบร้อย")
+    else
+        warn("[Webhook] ส่งไม่สำเร็จ:", tostring(res))
+    end
+end
+
+-- ฟังก์ชันสร้างโค้ด Teleport ปัจจุบัน
+local function generateTeleportCode()
+    local placeId = game.PlaceId
+    local jobId = game.JobId
+
+    local teleportCode = string.format([[
+local TeleportService = game:GetService("TeleportService")
+local Players = game:GetService("Players")
+
+local player = Players.LocalPlayer
+TeleportService:TeleportToPlaceInstance(%d, "%s", player)
+]], placeId, jobId)
+
+    -- copy ไป clipboard (ใช้ได้กับ executor)
+    if setclipboard then
+        setclipboard(teleportCode)
+        print("✅ โค้ดเทเลพอร์ตถูกก๊อปปี้แล้ว! วางได้เลย")
+    else
+        warn("⚠️ Executor นี้ไม่รองรับ setclipboard")
+    end
+
+    return teleportCode
+end
+
+-- ฟังก์ชันสร้าง BillboardGui ให้กับ NPC
+local function createESP(npc)
+    if npc:FindFirstChild("HumanoidRootPart") then
+        local root = npc.HumanoidRootPart
+
+        -- สร้าง BillboardGui
+        local billboard = Instance.new("BillboardGui")
+        billboard.Name = "ESP_Billboard"
+        billboard.Adornee = root
+        billboard.Size = UDim2.new(0, 150, 0, 50)
+        billboard.StudsOffset = Vector3.new(0, 3, 0)
+        billboard.AlwaysOnTop = true
+        billboard.Parent = npc
+
+        local textLabel = Instance.new("TextLabel")
+        textLabel.Size = UDim2.new(1, 0, 1, 0)
+        textLabel.BackgroundTransparency = 1
+        textLabel.TextColor3 = Color3.new(1, 1, 0)
+        textLabel.TextStrokeTransparency = 0
+        textLabel.Font = Enum.Font.SourceSansBold
+        textLabel.TextScaled = true
+        textLabel.Parent = billboard
+
+        -- อัปเดตข้อความทุกเฟรม
+        RunService.RenderStepped:Connect(function()
+            if root and root.Parent and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                local distance = (root.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
+                textLabel.Text = npc.Name .. " | " .. math.floor(distance) .. " studs"
+            end
+        end)
+
+        -- ส่งข้อความไป Discord + ส่งโค้ด Teleport
+        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+            local distance = (root.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
+            local message = "พบ NPC '"..npc.Name.."' อยู่ห่าง "..math.floor(distance).." studs!"
+            sendWebhookMessage(message)
+
+            -- สร้างโค้ด Teleport แล้วส่งไป Discord ด้วย
+            local teleportCode = generateTeleportCode()
+            sendWebhookMessage("🌀 โค้ดเทเลพอร์ต:\n```lua\n"..teleportCode.."\n```")
+        end
+    end
+end
+
+-- ตรวจสอบ NPC ที่มีอยู่แล้ว
+for _, npc in pairs(Workspace:GetDescendants()) do
+    if npc.Name == NPC_NAME and npc:IsA("Model") then
+        createESP(npc)
+    end
+end
+
+-- ตรวจสอบ NPC ที่เกิดใหม่
+Workspace.DescendantAdded:Connect(function(npc)
+    if npc.Name == NPC_NAME and npc:IsA("Model") then
+        createESP(npc)
+    end
+end)
